@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Weather App</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: Arial, sans-serif;
+      background: #eef4fa;
+      color: #203040;
+    }
+
+    .container {
+      max-width: 900px;
+      margin: auto;
+    }
+
+    h1,
+    h2 {
+      text-align: center;
+    }
+
+    .search {
+      display: flex;
+      gap: 10px;
+      margin: 20px 0;
+    }
+
+    input,
+    button {
+      padding: 12px;
+      border-radius: 8px;
+      font-size: 16px;
+    }
+
+    input {
+      flex: 1;
+      min-width: 0;
+      border: 1px solid #9aaaba;
+    }
+
+    button {
+      border: 0;
+      background: #1769aa;
+      color: white;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background: #105486;
+    }
+
+    .card {
+      background: white;
+      padding: 18px;
+      margin: 16px 0;
+      border-radius: 12px;
+      box-shadow: 0 2px 10px #20304015;
+    }
+
+    #weatherCard {
+      display: none;
+    }
+
+    .main-weather {
+      text-align: center;
+    }
+
+    .big-temp {
+      font-size: 48px;
+      font-weight: bold;
+      margin: 8px;
+    }
+
+    .weather-icon {
+      font-size: 42px;
+    }
+
+    .details {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 10px;
+      margin-top: 18px;
+    }
+
+    .detail {
+      background: #edf5fc;
+      padding: 12px;
+      border-radius: 8px;
+    }
+
+    .detail span {
+      display: block;
+      color: #5b6b79;
+      font-size: 13px;
+      margin-bottom: 5px;
+    }
+
+    .detail strong {
+      font-size: 17px;
+    }
+
+    .forecast {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+      gap: 10px;
+    }
+
+    .day {
+      background: #edf5fc;
+      text-align: center;
+      padding: 12px 8px;
+      border-radius: 8px;
+    }
+
+    #loading,
+    #errorMsg {
+      text-align: center;
+    }
+
+    #loading {
+      display: none;
+    }
+
+    #errorMsg {
+      color: #c62828;
+    }
+
+    .hint {
+      color: #5b6b79;
+      font-size: 13px;
+      text-align: center;
+    }
+
+    @media (max-width: 520px) {
+      body {
+        padding: 12px;
+      }
+
+      .search {
+        flex-direction: column;
+      }
+
+      .search button {
+        width: 100%;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <h1>🌤️ Weather App</h1>
+    <p class="hint">Search for a city or town anywhere in the world.</p>
+
+    <form class="search" id="searchForm">
+      <input id="cityInput" type="text" placeholder="Enter city (e.g. Manjeri,IN)" required>
+      <button type="submit">Search Weather</button>
+    </form>
+
+    <form class="search" id="apiKeyForm" style="display: none;">
+      <input id="apiKeyInput" type="password" placeholder="Paste OpenWeatherMap API key" required>
+      <button type="submit">Save Key</button>
+    </form>
+
+    <p id="loading" role="status" aria-live="polite">Loading weather...</p>
+    <p id="errorMsg" role="alert" aria-live="assertive"></p>
+
+    <section class="card" id="weatherCard"></section>
+
+    <section class="card" id="forecastCard">
+      <h2>5-Day Forecast</h2>
+      <div class="forecast" id="forecastList">
+        <p>Search for a city to see its forecast.</p>
+      </div>
+    </section>
+  </div>
+
+  <!-- Optional local config.js (gitignored); defines window.WEATHER_CONFIG = { API_KEY: "..." } -->
+  <script src="config.js"></script>
+  <script>
+    const API_KEY_STORAGE_KEY = "openweathermap_api_key";
+    let activeSearchId = 0;
+
+    function getApiKey() {
+      const configKey = typeof window !== "undefined" ? window.WEATHER_CONFIG?.API_KEY?.trim() : "";
+      if (configKey && configKey !== "YOUR_OPENWEATHERMAP_API_KEY") {
+        return configKey;
+      }
+      if (typeof localStorage !== "undefined") {
+        return (localStorage.getItem(API_KEY_STORAGE_KEY) || "").trim();
+      }
+      return "";
+    }
+
+    function updateApiKeyVisibility() {
+      const apiKeyForm = document.getElementById("apiKeyForm");
+      if (apiKeyForm) {
+        apiKeyForm.style.display = getApiKey() ? "none" : "flex";
+      }
+    }
+
+    async function fetchWeatherJson(url, notFoundMessage) {
+      const response = await fetch(url);
+      let data = {};
+      try {
+        data = await response.json();
+      } catch {
+        data = {};
+      }
+
+      if (!response.ok) {
+        if (response.status === 401) {
+          throw new Error("API key is wrong or not activated yet. Check your OpenWeatherMap account.");
+        }
+        if (response.status === 404) {
+          throw new Error(notFoundMessage);
+        }
+        if (response.status === 429) {
+          throw new Error("Too many requests. Please try again later.");
+        }
+        throw new Error(data.message || "Could not get weather data.");
+      }
+
+      return data;
+    }
+
+    // 2. Get current weather and forecast for the searched city.
+    async function getWeather(city) {
+      const apiKey = getApiKey();
+      if (!apiKey) {
+        updateApiKeyVisibility();
+        throw new Error("Missing OpenWeatherMap API key. Add it to config.js or enter it above.");
+      }
+
+      const encodedCity = encodeURIComponent(city);
+      const currentUrl = `https://api.openweathermap.org/data/2.5/weather?q=${encodedCity}&appid=${apiKey}&units=metric`;
+      const forecastUrl = `https://api.openweathermap.org/data/2.5/forecast?q=${encodedCity}&appid=${apiKey}&units=metric`;
+
+      const [current, forecast] = await Promise.all([
+        fetchWeatherJson(currentUrl, "City not found. Try a city and country code, e.g. Manjeri,IN."),
+        fetchWeatherJson(forecastUrl, "Could not get the forecast for this city.")
+      ]);
+
+      return { current, forecast };
+    }
+
+    // 3. Change a weather description into a simple symbol.
+    function getWeatherSymbol(description) {
+      const text = (description || "").toLowerCase();
+      if (text.includes("thunder")) return "⛈️";
+      if (text.includes("snow") || text.includes("sleet")) return "❄️";
+      if (text.includes("rain") || text.includes("drizzle")) return "🌧️";
+      if (
+        text.includes("mist") ||
+        text.includes("fog") ||
+        text.includes("haze") ||
+        text.includes("smoke") ||
+        text.includes("dust") ||
+        text.includes("sand") ||
+        text.includes("ash")
+      ) {
+        return "🌫️";
+      }
+      if (text.includes("cloud")) return "☁️";
+      return "☀️";
+    }
+
+    function formatCityTime(unixSeconds, timezoneOffsetSeconds) {
+      if (!Number.isFinite(unixSeconds) || !Number.isFinite(timezoneOffsetSeconds)) {
+        return "N/A";
+      }
+      return new Date((unixSeconds + timezoneOffsetSeconds) * 1000).toISOString().slice(11, 16);
+    }
+
+    function createDetailItem(label, value) {
+      const box = document.createElement("div");
+      box.className = "detail";
+
+      const title = document.createElement("span");
+      title.textContent = label;
+
+      const strong = document.createElement("strong");
+      strong.textContent = value;
+
+      box.append(title, strong);
+      return box;
+    }
+
+    function formatTemp(value) {
+      return Number.isFinite(value) ? `${Math.round(value)}°C` : "N/A";
+    }
+
+    // 4. Show all main weather details on the page.
+    function showWeather(data) {
+      const weatherCard = document.getElementById("weatherCard");
+      const main = data.main || {};
+      const sys = data.sys || {};
+      const wind = data.wind || {};
+      const clouds = data.clouds || {};
+      const coord = data.coord || {};
+      const condition = data.weather?.[0]?.description || "Unknown";
+
+      const place = (data.name || "Unknown") + (sys.country ? `, ${sys.country}` : "");
+      const symbol = getWeatherSymbol(condition);
+      const sunrise = formatCityTime(sys.sunrise, data.timezone);
+      const sunset = formatCityTime(sys.sunset, data.timezone);
+
+      const mainWeather = document.createElement("div");
+      mainWeather.className = "main-weather";
+
+      const heading = document.createElement("h2");
+      heading.textContent = place;
+
+      const icon = document.createElement("div");
+      icon.className = "weather-icon";
+      icon.textContent = symbol;
+
+      const bigTemp = document.createElement("p");
+      bigTemp.className = "big-temp";
+      bigTemp.textContent = formatTemp(main.temp);
+
+      const desc = document.createElement("p");
+      desc.textContent = condition;
+
+      mainWeather.append(heading, icon, bigTemp, desc);
+
+      const details = document.createElement("div");
+      details.className = "details";
+      details.append(
+        createDetailItem("Feels like", formatTemp(main.feels_like)),
+        createDetailItem("Minimum temperature", formatTemp(main.temp_min)),
+        createDetailItem("Maximum temperature", formatTemp(main.temp_max)),
+        createDetailItem("Humidity", Number.isFinite(main.humidity) ? `${main.humidity}%` : "N/A"),
+        createDetailItem("Air pressure", Number.isFinite(main.pressure) ? `${main.pressure} hPa` : "N/A"),
+        createDetailItem("Wind speed", Number.isFinite(wind.speed) ? `${wind.speed} m/s` : "N/A"),
+        createDetailItem("Wind direction", Number.isFinite(wind.deg) ? `${wind.deg}°` : "N/A"),
+        createDetailItem("Cloudiness", Number.isFinite(clouds.all) ? `${clouds.all}%` : "N/A"),
+        createDetailItem("Visibility", Number.isFinite(data.visibility) ? `${(data.visibility / 1000).toFixed(1)} km` : "N/A"),
+        createDetailItem("Sunrise (local city time)", sunrise),
+        createDetailItem("Sunset (local city time)", sunset),
+        createDetailItem(
+          "Coordinates",
+          Number.isFinite(coord.lat) && Number.isFinite(coord.lon)
+            ? `${coord.lat.toFixed(2)}, ${coord.lon.toFixed(2)}`
+            : "N/A"
+        )
+      );
+
+      weatherCard.replaceChildren(mainWeather, details);
+      weatherCard.style.display = "block";
+    }
+
+    // 5. Show one forecast item for each of the next five days.
+    function showForecast(data) {
+      const forecastCard = document.getElementById("forecastCard");
+      const forecastList = document.getElementById("forecastList");
+      const items = Array.isArray(data?.list) ? data.list : [];
+      const tzOffset = Number.isFinite(data?.city?.timezone) ? data.city.timezone : 0;
+
+      // Group 3-hour entries by city-local calendar date (YYYY-MM-DD) and pick closest to 12:00 local.
+      const byLocalDay = new Map();
+      for (const item of items) {
+        if (!Number.isFinite(item.dt)) continue;
+        const localDate = new Date((item.dt + tzOffset) * 1000);
+        const dayKey = localDate.toISOString().slice(0, 10);
+        const minutesFromNoon = Math.abs(localDate.getUTCHours() * 60 + localDate.getUTCMinutes() - 12 * 60);
+
+        const existing = byLocalDay.get(dayKey);
+        if (!existing || minutesFromNoon < existing.minutesFromNoon) {
+          byLocalDay.set(dayKey, { item, localDate, minutesFromNoon });
+        }
+      }
+
+      let dailyEntries = Array.from(byLocalDay.values());
+      if (dailyEntries.length > 5) {
+        // When today's remaining hours + 5 upcoming days yields 6 dates, show the 5 upcoming days.
+        dailyEntries = dailyEntries.slice(1, 6);
+      } else {
+        dailyEntries = dailyEntries.slice(0, 5);
+      }
+
+      if (dailyEntries.length === 0) {
+        const emptyMsg = document.createElement("p");
+        emptyMsg.textContent = "Forecast data is unavailable.";
+        forecastList.replaceChildren(emptyMsg);
+        forecastCard.style.display = "block";
+        return;
+      }
+
+      const fragment = document.createDocumentFragment();
+      for (const entry of dailyEntries) {
+        const { item, localDate } = entry;
+        const condition = item.weather?.[0]?.description || "Unknown";
+
+        const card = document.createElement("div");
+        card.className = "day";
+
+        const dateLabel = document.createElement("strong");
+        dateLabel.textContent = localDate.toLocaleDateString(undefined, {
+          weekday: "short",
+          day: "numeric",
+          month: "short",
+          timeZone: "UTC"
+        });
+
+        const icon = document.createElement("p");
+        icon.className = "weather-icon";
+        icon.textContent = getWeatherSymbol(condition);
+
+        const tempPara = document.createElement("p");
+        const tempStrong = document.createElement("strong");
+        tempStrong.textContent = formatTemp(item.main?.temp);
+        tempPara.appendChild(tempStrong);
+
+        const desc = document.createElement("p");
+        desc.textContent = condition;
+
+        card.append(dateLabel, icon, tempPara, desc);
+        fragment.appendChild(card);
+      }
+
+      forecastList.replaceChildren(fragment);
+      forecastCard.style.display = "block";
+    }
+
+    // 6. Search for the city and show loading or error messages.
+    async function searchWeather(city) {
+      const requestId = ++activeSearchId;
+      const loadingEl = document.getElementById("loading");
+      const errorEl = document.getElementById("errorMsg");
+      const weatherCard = document.getElementById("weatherCard");
+      const forecastCard = document.getElementById("forecastCard");
+      const forecastList = document.getElementById("forecastList");
+
+      loadingEl.style.display = "block";
+      errorEl.textContent = "";
+      weatherCard.style.display = "none";
+      forecastCard.style.display = "none";
+      forecastList.replaceChildren();
+
+      try {
+        const result = await getWeather(city);
+        if (requestId !== activeSearchId) return;
+        showWeather(result.current);
+        showForecast(result.forecast);
+      } catch (error) {
+        if (requestId !== activeSearchId) return;
+        errorEl.textContent = error.message;
+      } finally {
+        if (requestId === activeSearchId) {
+          loadingEl.style.display = "none";
+        }
+      }
+    }
+
+    // 7. Run the search when the Search button is clicked.
+    document.getElementById("searchForm").addEventListener("submit", function (event) {
+      event.preventDefault();
+      const input = document.getElementById("cityInput");
+      const city = input.value.trim();
+      if (city === "") {
+        document.getElementById("errorMsg").textContent = "Please enter a city name.";
+        input.focus();
+        return;
+      }
+      searchWeather(city);
+    });
+
+    // 8. Save API key locally in browser storage when config.js is not present.
+    document.getElementById("apiKeyForm").addEventListener("submit", function (event) {
+      event.preventDefault();
+      const input = document.getElementById("apiKeyInput");
+      const key = input.value.trim();
+      if (!key) return;
+      if (typeof localStorage !== "undefined") {
+        localStorage.setItem(API_KEY_STORAGE_KEY, key);
+      }
+      input.value = "";
+      document.getElementById("errorMsg").textContent = "";
+      updateApiKeyVisibility();
+    });
+
+    updateApiKeyVisibility();
+  </script>
+</body>
+
+</html>
