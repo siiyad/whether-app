@@ -6,6 +6,32 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Weather App</title>
   <style>
+    :root {
+      --bg: #eef4fa;
+      --surface: #ffffff;
+      --surface-soft: #edf5fc;
+      --text: #203040;
+      --muted: #5b6b79;
+      --border: #9aaaba;
+      --accent: #1769aa;
+      --accent-hover: #105486;
+      --error: #c62828;
+      --shadow: #20304015;
+    }
+
+    body.dark {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-soft: #283548;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --border: #475569;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --error: #f87171;
+      --shadow: #00000050;
+    }
+
     * {
       box-sizing: border-box;
     }
@@ -14,13 +40,34 @@
       margin: 0;
       padding: 20px;
       font-family: Arial, sans-serif;
-      background: #eef4fa;
-      color: #203040;
+      background: var(--bg);
+      color: var(--text);
+      transition: background-color 0.2s ease, color 0.2s ease;
     }
 
     .container {
       max-width: 900px;
       margin: auto;
+    }
+
+    .top-bar {
+      display: flex;
+      justify-content: flex-end;
+      margin-bottom: 8px;
+    }
+
+    .theme-toggle {
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 14px;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      box-shadow: 0 2px 6px var(--shadow);
+    }
+
+    .theme-toggle:hover {
+      background: var(--surface-soft);
     }
 
     h1,
@@ -44,26 +91,37 @@
     input {
       flex: 1;
       min-width: 0;
-      border: 1px solid #9aaaba;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+    }
+
+    input::placeholder {
+      color: var(--muted);
     }
 
     button {
       border: 0;
-      background: #1769aa;
-      color: white;
+      background: var(--accent);
+      color: #ffffff;
       cursor: pointer;
     }
 
     button:hover {
-      background: #105486;
+      background: var(--accent-hover);
+    }
+
+    body.dark .search button {
+      color: #0f172a;
+      font-weight: bold;
     }
 
     .card {
-      background: white;
+      background: var(--surface);
       padding: 18px;
       margin: 16px 0;
       border-radius: 12px;
-      box-shadow: 0 2px 10px #20304015;
+      box-shadow: 0 2px 10px var(--shadow);
     }
 
     #weatherCard {
@@ -92,14 +150,14 @@
     }
 
     .detail {
-      background: #edf5fc;
+      background: var(--surface-soft);
       padding: 12px;
       border-radius: 8px;
     }
 
     .detail span {
       display: block;
-      color: #5b6b79;
+      color: var(--muted);
       font-size: 13px;
       margin-bottom: 5px;
     }
@@ -115,7 +173,7 @@
     }
 
     .day {
-      background: #edf5fc;
+      background: var(--surface-soft);
       text-align: center;
       padding: 12px 8px;
       border-radius: 8px;
@@ -131,11 +189,11 @@
     }
 
     #errorMsg {
-      color: #c62828;
+      color: var(--error);
     }
 
     .hint {
-      color: #5b6b79;
+      color: var(--muted);
       font-size: 13px;
       text-align: center;
     }
@@ -158,17 +216,15 @@
 
 <body>
   <div class="container">
+    <div class="top-bar">
+      <button type="button" id="themeToggle" class="theme-toggle" aria-pressed="false">🌙 Dark Mode</button>
+    </div>
     <h1>🌤️ Weather App</h1>
     <p class="hint">Search for a city or town anywhere in the world.</p>
 
     <form class="search" id="searchForm">
       <input id="cityInput" type="text" placeholder="Enter city (e.g. Manjeri,IN)" required>
       <button type="submit">Search Weather</button>
-    </form>
-
-    <form class="search" id="apiKeyForm" style="display: none;">
-      <input id="apiKeyInput" type="password" placeholder="Paste OpenWeatherMap API key" required>
-      <button type="submit">Save Key</button>
     </form>
 
     <p id="loading" role="status" aria-live="polite">Loading weather...</p>
@@ -184,28 +240,27 @@
     </section>
   </div>
 
-  <!-- Optional local config.js (gitignored); defines window.WEATHER_CONFIG = { API_KEY: "..." } -->
-  <script src="config.js"></script>
   <script>
-    const API_KEY_STORAGE_KEY = "openweathermap_api_key";
+    const API_KEY = "5fc70124dc9d2601aafe7e7442972032";
+    const THEME_STORAGE_KEY = "weather_app_theme";
     let activeSearchId = 0;
 
-    function getApiKey() {
-      const configKey = typeof window !== "undefined" ? window.WEATHER_CONFIG?.API_KEY?.trim() : "";
-      if (configKey && configKey !== "YOUR_OPENWEATHERMAP_API_KEY") {
-        return configKey;
+    function applyTheme(theme) {
+      const isDark = theme === "dark";
+      document.body.classList.toggle("dark", isDark);
+      const toggleBtn = document.getElementById("themeToggle");
+      if (toggleBtn) {
+        toggleBtn.textContent = isDark ? "☀️ Light Mode" : "🌙 Dark Mode";
+        toggleBtn.setAttribute("aria-pressed", String(isDark));
       }
-      if (typeof localStorage !== "undefined") {
-        return (localStorage.getItem(API_KEY_STORAGE_KEY) || "").trim();
-      }
-      return "";
     }
 
-    function updateApiKeyVisibility() {
-      const apiKeyForm = document.getElementById("apiKeyForm");
-      if (apiKeyForm) {
-        apiKeyForm.style.display = getApiKey() ? "none" : "flex";
+    function initTheme() {
+      let savedTheme = "light";
+      if (typeof localStorage !== "undefined") {
+        savedTheme = localStorage.getItem(THEME_STORAGE_KEY) || "light";
       }
+      applyTheme(savedTheme);
     }
 
     async function fetchWeatherJson(url, notFoundMessage) {
@@ -235,15 +290,9 @@
 
     // 2. Get current weather and forecast for the searched city.
     async function getWeather(city) {
-      const apiKey = getApiKey();
-      if (!apiKey) {
-        updateApiKeyVisibility();
-        throw new Error("Missing OpenWeatherMap API key. Add it to config.js or enter it above.");
-      }
-
       const encodedCity = encodeURIComponent(city);
-      const currentUrl = `https://api.openweathermap.org/data/2.5/weather?q=${encodedCity}&appid=${apiKey}&units=metric`;
-      const forecastUrl = `https://api.openweathermap.org/data/2.5/forecast?q=${encodedCity}&appid=${apiKey}&units=metric`;
+      const currentUrl = `https://api.openweathermap.org/data/2.5/weather?q=${encodedCity}&appid=${API_KEY}&units=metric`;
+      const forecastUrl = `https://api.openweathermap.org/data/2.5/forecast?q=${encodedCity}&appid=${API_KEY}&units=metric`;
 
       const [current, forecast] = await Promise.all([
         fetchWeatherJson(currentUrl, "City not found. Try a city and country code, e.g. Manjeri,IN."),
@@ -475,21 +524,16 @@
       searchWeather(city);
     });
 
-    // 8. Save API key locally in browser storage when config.js is not present.
-    document.getElementById("apiKeyForm").addEventListener("submit", function (event) {
-      event.preventDefault();
-      const input = document.getElementById("apiKeyInput");
-      const key = input.value.trim();
-      if (!key) return;
+    // 8. Toggle between light and dark mode.
+    document.getElementById("themeToggle").addEventListener("click", function () {
+      const nextTheme = document.body.classList.contains("dark") ? "light" : "dark";
+      applyTheme(nextTheme);
       if (typeof localStorage !== "undefined") {
-        localStorage.setItem(API_KEY_STORAGE_KEY, key);
+        localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
       }
-      input.value = "";
-      document.getElementById("errorMsg").textContent = "";
-      updateApiKeyVisibility();
     });
 
-    updateApiKeyVisibility();
+    initTheme();
   </script>
 </body>
 
